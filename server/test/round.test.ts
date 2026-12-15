@@ -9,6 +9,7 @@ import {
   MAP_SCALE,
   Phase,
   PlayerState,
+  isBlocked,
   roundDurationSeconds,
   stepPlayer,
 } from "@gully/shared";
@@ -49,7 +50,7 @@ function setup() {
 }
 
 describe("round setup", () => {
-  it("one Leader per team, two potlis on the half line (north + south), timer from the GDD formula", () => {
+  it("one Leader per team, two potlis at fair random spots (D71), timer from the GDD formula", () => {
     const state = new GameState();
     for (let i = 0; i < 9; i++) state.players.set(`p${i}`, new PlayerState({ id: `p${i}`, nickname: `p${i}` }));
     new Round(state).start();
@@ -57,10 +58,7 @@ describe("round setup", () => {
     expect(leaders.map((l) => l.team).sort()).toEqual(["blue", "green"]);
     const north = state.potlis.get("north")!;
     const south = state.potlis.get("south")!;
-    expect(north.x).toBe(MAP.halfLine);
-    expect(south.x).toBe(MAP.halfLine);
-    expect(north.y).toBeLessThan(MAP.middleZone.y);
-    expect(south.y).toBeGreaterThan(MAP.middleZone.y);
+    expect(isBlocked(north.x, north.y, 22) || isBlocked(south.x, south.y, 22)).toBe(false);
     expect(north.carrierId + south.carrierId + north.scoredBy + south.scoredBy).toBe("");
     expect(state.timeLeft).toBe(roundDurationSeconds(9));
   });
@@ -142,7 +140,7 @@ describe("the Leader's fire lamp", () => {
 describe("grab, pass, snatch", () => {
   it("grab a loose potli by pressing the button on it (D33)", () => {
     const { state, round, place } = setup();
-    place("b1", MAP.potliStarts[0]); // the north potli
+    place("b1", state.potlis.get("north")!);
     expect(round.act("b1", { kind: "grab", targetId: "north" })).toBe(true);
     expect(state.potlis.get("north")!.carrierId).toBe("b1");
   });

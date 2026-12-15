@@ -62,7 +62,7 @@ export class GullyRoom extends Room<{ state: GameState; input: MoveInput }> {
    */
   inputs = this.defineInput(MoveInput, {
     bufferMaxSize: 64,
-    sanitize: { moveX: [-127, 127], moveY: [-127, 127] },
+    sanitize: { moveX: [-127, 127], moveY: [-127, 127], boost: [0, 1] },
   });
 
   private round = new Round(this.state);
@@ -147,7 +147,7 @@ export class GullyRoom extends Room<{ state: GameState; input: MoveInput }> {
       if (player.isBot) {
         if (!playing) continue;
         const d = this.brains.get(id)!.next(player, this.state, CONFIG.movement.tickRate);
-        if (!player.frozen) stepPlayer(player, d.move, ctx.dt, this.round.speedFor(player));
+        if (!player.frozen) stepPlayer(player, d.move, ctx.dt, this.round.speedFor(player, this.round.useBoost(player, !!d.boost)));
         if (d.action) this.round.act(id, d.action);
         if (d.roleAction) this.round.roleAct(id, d.roleAction);
         if (d.pass) this.round.pass(id);
@@ -158,7 +158,8 @@ export class GullyRoom extends Room<{ state: GameState; input: MoveInput }> {
       // Iterating drains the queue. Outside a round we just throw inputs away.
       for (const input of channel) {
         if (playing && player.connected && !player.frozen) {
-          stepPlayer(player, input, ctx.dt, this.round.speedFor(player));
+          const boosting = this.round.useBoost(player, input.boost === 1);
+          stepPlayer(player, input, ctx.dt, this.round.speedFor(player, boosting));
         }
       }
     }
@@ -355,6 +356,8 @@ export class GullyRoom extends Room<{ state: GameState; input: MoveInput }> {
         thawIn: 0,
         protected: false,
         tagCooldown: 0,
+        boosting: false,
+        boostCooldown: 0,
         exposed: false,
         draggedBy: "",
         rescueUsed: false,
@@ -367,6 +370,7 @@ export class GullyRoom extends Room<{ state: GameState; input: MoveInput }> {
     this.state.scoredBlue = 0;
     this.state.scoredGreen = 0;
     this.state.footprints.clear();
+    this.state.lootArrows.clear();
     this.huddles.close();
     this.awards.reset();
     this.state.summary = new SummaryState();

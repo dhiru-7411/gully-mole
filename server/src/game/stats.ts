@@ -76,6 +76,8 @@ export class RoundStats {
   /** Carriers frozen right before scoring (Fumbled the Bag). */
   fumbled = new Set<string>();
   moments: string[] = [];
+  /** Where each potli started this round (D71): progress counts from there. */
+  starts = new Map<string, { x: number; y: number }>();
   private elapsed = 0;
 
   reset() {
@@ -85,6 +87,7 @@ export class RoundStats {
     this.caught.clear();
     this.fumbled.clear();
     this.moments = [];
+    this.starts.clear();
     this.elapsed = 0;
   }
 
@@ -116,7 +119,7 @@ export class RoundStats {
       this.add(team, "holdTime", dt / 10); // counted per 10 s
       this.p(carrier.id).holdSec += dt;
       const goal = goalCentre(team);
-      const progress = Math.max(0, Math.min(1, 1 - dist(carrier, goal) / dist(MIDDLE, goal)));
+      const progress = Math.max(0, Math.min(1, 1 - dist(carrier, goal) / dist(this.starts.get(potli.id) ?? MIDDLE, goal)));
       if (progress > this.progress[team]) this.progress[team] = progress;
     }
   }

@@ -22,7 +22,8 @@ const PAGES: Page[] = [
     icon: "💰",
     title: "The goal",
     lines: [
-      `<b>Blue vs Green.</b> ${MAP.potliStarts.length} potlis (loot bags) wait in the middle.`,
+      `<b>Blue vs Green.</b> ${MAP.potliStarts.length} potlis (loot bags) drop at <b>random spots</b> each round. Only your <b>Leader</b> sees where.`,
+      `Once anyone picks a potli up, <b>everyone</b> gets an arrow to it.`,
       `You start in the other team's den. <b>Your den</b> (your colour) is on the far side, where they start.`,
       `Carry a potli into <b>your den</b>. It's dropped there and counts for you.`,
       `<b>Get both potlis into your den at the same time to win.</b> Enemies can steal them back out, so guard it!`,
@@ -34,6 +35,7 @@ const PAGES: Page[] = [
     lines: [
       `<b>Move:</b> drag the joystick on the left (phone), or WASD / arrow keys.`,
       `<b>Big button</b> (Space) does whatever fits right now: Tag, Grab, Snatch or Unfreeze.`,
+      `<b>Boost</b> (Shift): a ${CONFIG.movement.boost.durationSec} s sprint, then a ${CONFIG.movement.boost.cooldownSec} s wait. Not while carrying a potli.`,
       `<b>Pass</b> (E) hands your potli to a teammate right beside you.`,
       `<b>Q</b> role button (Detective/spy) · <b>H</b> huddle (Leader) · <b>1–4</b> quick messages.`,
       `You carry <b>one potli at a time</b>, and carriers are a bit slower.`,

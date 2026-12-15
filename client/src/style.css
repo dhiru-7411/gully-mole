@@ -231,6 +231,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   color: var(--text);
 }
 
+.btn-boost { line-height: 1.1; background: #c8f560; color: #1b1d24; border-color: #11131a; }
+.btn-boost:disabled { background: rgba(12, 13, 17, 0.75); color: var(--muted); border-color: var(--line); cursor: default; }
+.btn-boost[data-state="on"] { background: #fff; color: #1b1d24; border-color: #c8f560; }
+
 .btn-role {
   font: inherit;
   font-weight: 700;

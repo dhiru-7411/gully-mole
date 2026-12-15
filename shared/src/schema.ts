@@ -75,6 +75,10 @@ export const PlayerState = schema(
     protected: t.boolean().default(false),
     /** Whole seconds until this player may Tag again (D63: 10 s after each tag). */
     tagCooldown: t.uint8().default(0),
+    /** Sprinting right now (D73): everyone who can see you sees the speed lines. */
+    boosting: t.boolean().default(false),
+    /** Whole seconds until this player may boost again (D73). */
+    boostCooldown: t.uint8().default(0),
     /** A spy who was seen passing to the enemy: everyone sees "SPY". */
     exposed: t.boolean().default(false),
     /** Shame-frozen Detective: id of the teammate dragging them, or "". */
@@ -115,6 +119,21 @@ export const PotliState = schema(
   "PotliState",
 );
 export type PotliState = SchemaType<typeof PotliState>;
+
+/**
+ * Where a picked-up potli is, for the arrow EVERYONE gets (D72). Deliberately
+ * has no carrier: a silent pass changes the carrier's team, so sending it would
+ * let someone find the spy by inspecting network traffic. Positions are coarse.
+ */
+export const LootArrow = schema(
+  {
+    x: t.number().default(0),
+    y: t.number().default(0),
+    scoredBy: t.string().default(""),
+  },
+  "LootArrow",
+);
+export type LootArrow = SchemaType<typeof LootArrow>;
 
 /** One footprint left by a secret freeze. Anonymous (D7). */
 export const Footprint = schema(
@@ -209,6 +228,8 @@ export const MoveInput = schema(
   {
     moveX: t.int8(),
     moveY: t.int8(),
+    /** 1 = "I'm boosting in this step" (D73). A request: the server checks it and may ignore it. */
+    boost: t.uint8().default(0),
   },
   "MoveInput",
 );
@@ -228,6 +249,8 @@ export const GameState = schema(
     /** The two potlis by id (D68). Filtered per client like players: you get the ones you can see. */
     potlis: t.map(PotliState).view(),
     footprints: t.map(Footprint).view(),
+    /** Potlis that were picked up at least once this round, by potli id. Sent to everyone (D72). */
+    lootArrows: t.map(LootArrow),
     /** Public score (D68): how many potlis each team has sitting in its goal den right now. */
     scoredBlue: t.uint8().default(0),
     scoredGreen: t.uint8().default(0),

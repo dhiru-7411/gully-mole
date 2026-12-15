@@ -1,6 +1,6 @@
 # Gully Mole
 
-A 2D top-down, real-time multiplayer party game for the browser. Two teams, Blue and Green, start in the other team's den and race to carry two potlis from the middle of the map into their own den on the far side: hold both there at once to win, while each team secretly carries a spy from the other side.
+A 2D top-down, real-time multiplayer party game for the browser. Two teams, Blue and Green, start in the other team's den and race to carry two randomly dropped potlis into their own den on the far side: hold both there at once to win, while each team secretly carries a spy from the other side.
 
 - Rules: [`docs/GDD.md`](docs/GDD.md) (source of truth; "Police/Chor" in it now means Blue/Green, see D20)
 - Rulings on unclear rules: [`docs/DECISIONS.md`](docs/DECISIONS.md)
@@ -44,6 +44,7 @@ Open http://localhost:5173, type a nickname and press **Create room**. Share the
 | Move | WASD or arrow keys | Touch anywhere on the **left side** and drag: a joystick appears under your thumb |
 | Big smart button | **Space** | Big round button, bottom right |
 | Role button | **Q** | Purple-ish round button (only shows when your role can act) |
+| Boost (not while carrying a potli) | **Shift** | **Boost** button |
 | Pass | **E** | Small **Pass** button (only shows when you can pass) |
 | Whisper (spy only) | **Enter** | **Whisper** button |
 | Huddle (Leader only) | **H** | **Huddle (2)** button, top left |
@@ -63,7 +64,8 @@ The big button's label changes to what you can do right now (D32). If two things
 - Teams and one Leader per team are picked at random. Everyone spawns in their own den.
 - **Two potlis (D68, D70).** You start in the other team's den; **your den** (your colour) is on the far side. Carry a potli into your den and it's dropped there, scored. **Win when both potlis sit in your den at once.** Enemies can steal a scored potli back out, so guard it. You carry one at a time.
 - You can tag enemies who stand on **your** half (where you start), or inside **your den**. **Your den is your safe zone** (D70): nobody can tag you inside it. Frozen players drop the potli and can't move.
-- Only your **Leader** can unfreeze you. A frozen Leader thaws by themselves after 10 s and is protected for a moment. Teammates see an arrow to a frozen Leader, and the Leader always sees an arrow to each potli.
+- Only your **Leader** can unfreeze you. A frozen Leader thaws by themselves after 10 s and is protected for a moment. Teammates see an arrow to a frozen Leader, and only the Leader sees arrows to untouched potlis. Once a potli has been picked up, everyone gets its arrow (D72).
+- **Boost (D73):** 1.5x speed for 1.5 s, then a 10 s wait. Off while you carry a potli.
 - Carrying slows you down (D38). A Leader carrying it is faster, unless a teammate is frozen.
 - **Win by:** scoring, or freezing the whole other team at once (wipe-out). If time runs out, the better automatic stats score wins (M5).
 - After a round, the host presses **Back to lobby** to play again.
