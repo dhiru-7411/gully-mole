@@ -32,6 +32,8 @@ import {
   type Point,
   type RoleAction,
   type Team,
+  canBoost,
+  type PotliState,
 } from "@gully/shared";
 import { randomSpot, steer } from "./nav";
 
@@ -42,6 +44,8 @@ export interface BotDecision {
   action?: Action;
   roleAction?: RoleAction;
   pass?: boolean;
+  /** Sprint (D73). */
+  boost?: boolean;
 }
 
 function nearestFireplace(p: Point): Point {
@@ -63,7 +67,11 @@ export class BotBrain {
       return { move: IDLE };
     }
     const players = [...s.players.values()];
-    const potlis = [...s.potlis.values()];
+    // Bots play by the arrow rules too (D72): they only know a potli's spot if they lead,
+    // it has been picked up before, or they can see it.
+    const potlis = [...s.potlis.values()].filter(
+      (p) => me.role === "leader" || s.lootArrows.has(p.id) || p.carrierId === me.id || canSee(me, p, visionRadius(me)),
+    );
     const team = me.team as Team;
     const enemy = enemyOf(team);
     const onOurHalf = (p: Point) => halfAt(p.x) === team;
@@ -161,7 +169,7 @@ export class BotBrain {
 
     if (defender) {
       // An enemy carrier is heading for OUR den: stop them.
-      if (enemyCarrier) return { ...d, move: steer(me, enemyCarrier) };
+      if (enemyCarrier) return { ...d, move: steer(me, enemyCarrier), boost: this.shouldBoost(me, enemyCarrier, potlis) };
       // Tag intruders on our half.
       const intruder = nearestOf(me, players, (p) => p.team === enemy && !p.frozen && onOurHalf(p));
       if (intruder && dist(me, intruder) < 700) return { ...d, move: steer(me, intruder) };
@@ -182,7 +190,7 @@ export class BotBrain {
         return { ...d, move: steer(me, away) };
       }
     }
-    if (enemyCarrier) return { ...d, move: steer(me, enemyCarrier) };
+    if (enemyCarrier) return { ...d, move: steer(me, enemyCarrier), boost: this.shouldBoost(me, enemyCarrier, potlis) };
     if (wanted[0]) return { ...d, move: steer(me, wanted[0]) };
     if (mateCarrier && dist(me, mateCarrier) > 110) return { ...d, move: steer(me, mateCarrier) };
     return { ...d, move: this.wander(me, team, tickRate, "attack") };
@@ -195,7 +203,14 @@ export class BotBrain {
     return mates.findIndex((p) => p.id === me.id) % 2 === 0;
   }
 
-  /** Defenders roam between our den and the middle; attackers around the middle. */
+  /** Sprint after a carrier who is close enough to catch but out of reach (D73). */
+  private shouldBoost(me: PlayerState, target: Point, potlis: PotliState[]): boolean {
+    if (me.boosting) return true; // finish the one we started
+    const d = dist(me, target);
+    return canBoost(me, potlis) && d > CONFIG.distances.snatch && d < 400;
+  }
+
+  /** Defenders roam between our den and the middle; attackers search the whole map for loot (D71). */
   private wander(me: PlayerState, team: Team, tickRate: number, mode: "defend" | "attack"): MoveCommand {
     if (!this.wanderTo || this.wanderTicks-- <= 0 || dist(me, this.wanderTo) < 30) {
       const den = MAP.dens[team];
@@ -203,8 +218,9 @@ export class BotBrain {
         mode === "defend"
           ? { x: (den.x + den.w / 2 + MAP.halfLine) / 2, y: MAP.middleZone.y }
           : { x: MAP.middleZone.x, y: MAP.middleZone.y };
-      this.wanderTo = randomSpot(anchor, 350, this.random, mode === "defend" ? team : undefined);
-      this.wanderTicks = Math.floor(3 * tickRate);
+      this.wanderTo =
+        mode === "defend" ? randomSpot(anchor, 350, this.random, team) : randomSpot(anchor, MAP.width * 0.35, this.random);
+      this.wanderTicks = Math.floor((mode === "defend" ? 3 : 8) * tickRate);
     }
     return steer(me, this.wanderTo);
   }

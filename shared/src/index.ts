@@ -1,6 +1,7 @@
 export * from "./config";
 export * from "./lobby";
 export * from "./map";
+export * from "./loot";
 export * from "./movement";
 export * from "./teams";
 export * from "./rules";

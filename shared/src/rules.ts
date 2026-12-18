@@ -21,6 +21,8 @@ export interface RulePlayer {
   protected: boolean;
   /** Seconds until this player may Tag again (D63). */
   tagCooldown?: number;
+  /** Seconds until this player may boost again (D73). */
+  boostCooldown?: number;
   /** "ice" | "shame" | "out" | "" (missing = "ice" when frozen). */
   freeze?: string;
   /** Secret, when known: "detective" | "spy" | "". */
@@ -363,16 +365,25 @@ export function nearFireplace(p: { x: number; y: number }): boolean {
   return MAP.circles.some((c) => c.kind === "fireplace" && dist(p, c) <= c.r + D.fireplaceUse);
 }
 
+/** How many movement steps one boost lasts. */
+export const BOOST_STEPS = Math.round(CONFIG.movement.boost.durationSec * CONFIG.movement.tickRate);
+
+/** May this player start a boost now? Never while frozen, cooling down or carrying a potli (D73). */
+export function canBoost(me: RulePlayer, potlis: Potlis): boolean {
+  return !me.frozen && !me.boostCooldown && !carrying(me, potlis);
+}
+
 /**
  * Speed multiplier for one player:
  * - carrying the potli slows you down (D38), so chasers can catch you;
  * - GDD: a Leader carrying it runs faster, but only if no teammate is frozen;
- * - dragging a shamed Detective halves your speed (D9).
+ * - dragging a shamed Detective halves your speed (D9);
+ * - boosting speeds you up, but never while carrying (D73).
  */
-export function speedMultiplier(me: RulePlayer, players: Iterable<RulePlayer>, potlis: Potlis): number {
+export function speedMultiplier(me: RulePlayer, players: Iterable<RulePlayer>, potlis: Potlis, boosting = false): number {
   const list = [...players];
   const drag = list.some((p) => p.draggedBy === me.id) ? CONFIG.movement.dragSpeedMultiplier : 1;
-  if (!carrying(me, potlis)) return drag;
+  if (!carrying(me, potlis)) return boosting ? drag * CONFIG.movement.boost.multiplier : drag;
   const carry = CONFIG.movement.carrierSpeedMultiplier * drag;
   if (!isLeader(me)) return carry;
   for (const p of list) if (p.team === me.team && p.frozen) return carry;

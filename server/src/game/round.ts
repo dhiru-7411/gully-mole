@@ -12,9 +12,11 @@
  * for the room to deliver, so tests can drive it directly.
  */
 import {
+  BOOST_STEPS,
   CONFIG,
   Footprint,
   Freeze,
+  LootArrow,
   MAP,
   Phase,
   PotliState,
@@ -23,13 +25,16 @@ import {
   TEAMS,
   assignRoles,
   assignTeams,
+  canBoost,
   canSee,
   carrying,
   visionRadius,
   dist,
   inGoal,
   isActionAllowed,
+  isBlocked,
   isRoleActionAllowed,
+  makeLootPicker,
   nearFireplace,
   passTarget,
   resolveCollisions,
@@ -51,6 +56,11 @@ export type RoundEvent =
 
 const names = CONFIG.teams.names as Record<string, string>;
 
+/** Built once: it walks the whole map to know every fair spot. */
+const pickLoot = makeLootPicker(MAP, isBlocked);
+/** Arrow positions are rounded to this many units (D72). */
+const ARROW_GRID = 40;
+
 export class Round {
   /** Things the room should tell players (drained every tick). */
   events: RoundEvent[] = [];
@@ -61,6 +71,12 @@ export class Round {
   private protectTimers = new Map<string, number>();
   /** Player id -> seconds until they may Tag again (D63). */
   private tagTimers = new Map<string, number>();
+  /** Player id -> seconds until they may boost again (D73). */
+  private boostTimers = new Map<string, number>();
+  /** Player id -> boosted steps left in the current boost. */
+  private boostSteps = new Map<string, number>();
+  /** Potlis someone picked up at least once this round (D72). */
+  private found = new Set<string>();
   /** Spy id -> seconds until their iced hand thaws by itself. */
   private handTimers = new Map<string, number>();
   /** Spy id -> footprint trail state after a secret freeze. */
@@ -79,7 +95,7 @@ export class Round {
 
   // ------------------------------------------------------------- setup
 
-  /** Teams, roles, spawns, potli in the middle, timer. */
+  /** Teams, roles, spawns, random potli spots, timer. */
   start() {
     const s = this.state;
     const teams = assignTeams([...s.players.keys()], this.random);
@@ -99,6 +115,8 @@ export class Round {
         fy: 0,
         frozen: false,
         tagCooldown: 0,
+        boosting: false,
+        boostCooldown: 0,
         freeze: Freeze.None,
         thawIn: 0,
         protected: false,
@@ -120,9 +138,11 @@ export class Round {
       }
     }
 
-    // Two potlis (D68), north and south of the centre on the half line.
+    // Two potlis (D68) at random, fair spots (D71). The ids are just names now.
     // Reuse the same objects every round (the per-player views track them).
-    for (const start of MAP.potliStarts) {
+    const drop = pickLoot(this.random);
+    const starts = [{ id: "north", ...drop.north }, { id: "south", ...drop.south }];
+    for (const start of starts) {
       const potli = s.potlis.get(start.id) ?? new PotliState({ id: start.id });
       Object.assign(potli, { x: start.x, y: start.y, carrierId: "", snatcherId: "", snatchLeft: 0, scoredBy: "" });
       if (!s.potlis.has(start.id)) s.potlis.set(start.id, potli);
@@ -130,16 +150,19 @@ export class Round {
     s.scoredBlue = 0;
     s.scoredGreen = 0;
     s.footprints.clear();
+    s.lootArrows.clear();
+    this.found.clear();
 
     s.timeLeft = roundDurationSeconds(s.players.size);
     s.winner = "";
     s.endReason = "";
-    for (const m of [this.thawTimers, this.protectTimers, this.handTimers, this.trails, this.printTimers, this.wrongArrests, this.tagTimers]) {
+    for (const m of [this.thawTimers, this.protectTimers, this.handTimers, this.trails, this.printTimers, this.wrongArrests, this.tagTimers, this.boostTimers, this.boostSteps]) {
       m.clear();
     }
     this.secondAcc = 0;
     this.events = [];
     this.stats.reset();
+    for (const start of starts) this.stats.starts.set(start.id, start);
     this.anyGrab = false;
   }
 
@@ -184,6 +207,7 @@ export class Round {
           grabbed.scoredBy = ""; // taken back out: no longer counts (D68)
         }
         grabbed.carrierId = me.id;
+        this.found.add(grabbed.id); // from now on everyone gets an arrow to it (D72)
         this.stats.p(me.id).grabs++;
         if (!this.anyGrab) this.stats.moment(`${me.nickname} grabbed the potli first.`);
         this.anyGrab = true;
@@ -264,9 +288,29 @@ export class Round {
     return true;
   }
 
-  /** How fast this player moves right now (carry, Leader bonus, dragging). */
-  speedFor(p: PlayerState): number {
-    return speedMultiplier(p, this.state.players.values(), this.state.potlis.values());
+  /** How fast this player moves right now (carry, Leader bonus, dragging, boost). */
+  speedFor(p: PlayerState, boosting = false): number {
+    return speedMultiplier(p, this.state.players.values(), this.state.potlis.values(), boosting);
+  }
+
+  /**
+   * Call once per movement step. Returns true if THIS step is boosted (D73).
+   * `wants` comes from the client, so everything is checked here: one boost is
+   * BOOST_STEPS long, then the cooldown has to run out. Picking up a potli, being
+   * frozen or letting go ends it early.
+   */
+  useBoost(p: PlayerState, wants: boolean): boolean {
+    let left = this.boostSteps.get(p.id) ?? 0;
+    if (wants && left === 0 && canBoost(p, this.state.potlis.values())) {
+      left = BOOST_STEPS;
+      p.boostCooldown = CONFIG.movement.boost.cooldownSec;
+      this.boostTimers.set(p.id, CONFIG.movement.boost.cooldownSec);
+    }
+    const on = wants && left > 0 && !p.frozen && !carrying(p, this.state.potlis.values());
+    if (on) this.boostSteps.set(p.id, left - 1);
+    else this.boostSteps.delete(p.id);
+    if (p.boosting !== on) p.boosting = on;
+    return on;
   }
 
   // -------------------------------------------------------------- tick
@@ -300,6 +344,23 @@ export class Round {
 
     this.tickSnatch(dt);
     this.checkEnd();
+    this.updateArrows();
+  }
+
+  /** Once a potli has been picked up, everyone gets an arrow to it, even if it's dropped again (D72). */
+  private updateArrows() {
+    const s = this.state;
+    for (const id of this.found) {
+      const potli = s.potlis.get(id);
+      if (!potli) continue;
+      let arrow = s.lootArrows.get(id);
+      if (!arrow) s.lootArrows.set(id, (arrow = new LootArrow()));
+      const x = Math.round(potli.x / ARROW_GRID) * ARROW_GRID;
+      const y = Math.round(potli.y / ARROW_GRID) * ARROW_GRID;
+      if (arrow.x !== x) arrow.x = x;
+      if (arrow.y !== y) arrow.y = y;
+      if (arrow.scoredBy !== potli.scoredBy) arrow.scoredBy = potli.scoredBy;
+    }
   }
 
   /** Frozen Leaders thaw on their own after ~10 s, then get brief protection. */
@@ -331,6 +392,23 @@ export class Round {
       } else {
         this.tagTimers.set(id, now);
         p.tagCooldown = Math.ceil(now);
+      }
+    }
+    // Boost cooldowns (D73).
+    for (const [id, left] of this.boostTimers) {
+      const p = s.players.get(id);
+      const now = left - dt;
+      // Safety net: a player who froze or lost connection mid-boost stops showing speed lines.
+      if (p?.boosting && (p.frozen || !p.connected)) {
+        p.boosting = false;
+        this.boostSteps.delete(id);
+      }
+      if (!p || now <= 0) {
+        if (p) p.boostCooldown = 0;
+        this.boostTimers.delete(id);
+      } else {
+        this.boostTimers.set(id, now);
+        if (p.boostCooldown !== Math.ceil(now)) p.boostCooldown = Math.ceil(now);
       }
     }
     for (const [id, left] of this.protectTimers) {

@@ -127,7 +127,7 @@ describe("timeout winner and the summary", () => {
 
   it("the summary has every factor, key moments, and only awards that apply", () => {
     const { state, round, place, endNow } = setup();
-    place("b3", MAP.potliStarts[0]);
+    place("b3", state.potlis.get("north")!);
     round.act("b3", { kind: "grab", targetId: "north" });
     endNow();
     const s = state.summary;

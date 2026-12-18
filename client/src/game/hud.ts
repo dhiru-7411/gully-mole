@@ -4,7 +4,7 @@
  * and the end-of-round screen.
  *
  * Plain HTML on top of the game canvas: crisp on every screen and easy to tap.
- * Keyboard: Space = big button, Q = role button, E = Pass, Enter = whisper (spy).
+ * Keyboard: Space = big button, Q = role button, E = Pass, Shift = Boost, Enter = whisper (spy).
  */
 import {
   CONFIG,
@@ -47,6 +47,8 @@ export interface HudView {
   action: Action | null;
   roleAction: RoleAction | null;
   canPass: boolean;
+  /** Boost button (D73). "carrying" = switched off because you hold a potli. */
+  boost: "ready" | "on" | "carrying" | "off";
 }
 
 export class Hud {
@@ -56,6 +58,7 @@ export class Hud {
   private actionBtn = $<HTMLButtonElement>("btn-action");
   private roleBtn = $<HTMLButtonElement>("btn-role");
   private passBtn = $<HTMLButtonElement>("btn-pass");
+  private boostBtn = $<HTMLButtonElement>("btn-boost");
   private whisperBtn = $<HTMLButtonElement>("btn-whisper");
   private whisperBox = $("whisper-box");
   private whisperInput = $<HTMLInputElement>("whisper-input");
@@ -80,7 +83,10 @@ export class Hud {
   private roleCardShown = false;
   private wasHuddle = false;
 
-  constructor(private room: GameRoom) {
+  constructor(
+    private room: GameRoom,
+    private onBoost: () => void,
+  ) {
     // Quick messages: one small "Say…" button that opens the 4 lines, so they
     // don't cover the map. Keys 1–4 send straight away without opening it.
     const toggle = document.createElement("button");
@@ -117,6 +123,7 @@ export class Hud {
     this.actionBtn.addEventListener("pointerdown", this.pressAction);
     this.roleBtn.addEventListener("pointerdown", this.pressRole);
     this.passBtn.addEventListener("pointerdown", this.pressPass);
+    this.boostBtn.addEventListener("pointerdown", this.pressBoost);
     this.whisperBtn.addEventListener("click", this.toggleWhisper);
     this.whisperInput.addEventListener("keydown", this.onWhisperKey);
     this.backBtn.addEventListener("click", this.pressBack);
@@ -129,6 +136,7 @@ export class Hud {
     this.actionBtn.removeEventListener("pointerdown", this.pressAction);
     this.roleBtn.removeEventListener("pointerdown", this.pressRole);
     this.passBtn.removeEventListener("pointerdown", this.pressPass);
+    this.boostBtn.removeEventListener("pointerdown", this.pressBoost);
     this.whisperBtn.removeEventListener("click", this.toggleWhisper);
     this.whisperInput.removeEventListener("keydown", this.onWhisperKey);
     this.backBtn.removeEventListener("click", this.pressBack);
@@ -224,6 +232,12 @@ export class Hud {
     this.roleBtn.dataset.kind = view.roleAction?.kind ?? "";
     this.passOk = view.canPass;
     this.passBtn.classList.toggle("hidden", !view.canPass);
+    // Boost (D73): ready, running, cooling down ("Boost 7"), or off while you carry a potli.
+    this.boostBtn.classList.toggle("hidden", s.phase !== Phase.Playing);
+    this.boostBtn.disabled = view.boost !== "ready";
+    this.boostBtn.dataset.state = view.boost;
+    this.boostBtn.textContent =
+      view.boost === "carrying" ? "No boost" : view.boost !== "on" && me.boostCooldown > 0 ? `Boost ${me.boostCooldown}` : "Boost";
     this.whisperBtn.classList.toggle("hidden", !(me.secretRole === "spy" && s.phase === Phase.Playing));
 
     this.alert.textContent = s.phase === Phase.Playing && !s.huddle?.active ? this.alertText(s, me, team) : "";
@@ -249,7 +263,7 @@ export class Hud {
               `A spy is hiding in ${names[team]}. Watch for iced hands and footprints, then catch them and press Arrest (Q). A wrong arrest freezes YOU.`,
             ]
           : me.role === "leader"
-            ? [`You're the LEADER`, `Only your lamp unfreezes teammates. You see arrows to both potlis. Stay alive!`]
+            ? [`You're the LEADER`, `Only your lamp unfreezes teammates. Only YOU see where the potlis are, until someone picks one up. Tell your team!`]
             : [`You're on ${names[team]}`, `Get BOTH potlis into the ${names[team]} den, on the far side, to win. Your den is your safe zone. Help your Detective find the spy.`];
     $("role-title").textContent = title;
     $("role-title").style.color = me.secretRole === "spy" ? teamColor(me.realTeam) : teamColor(team);
@@ -339,6 +353,11 @@ export class Hud {
     if (this.passOk) this.room.send(ClientMsg.Pass);
   };
 
+  private pressBoost = (e?: Event) => {
+    e?.preventDefault();
+    this.onBoost();
+  };
+
   private pressBack = () => this.room.send(ClientMsg.BackToLobby);
 
   private toggleWhisper = () => {
@@ -380,6 +399,8 @@ export class Hud {
       this.pressRole();
     } else if (e.key.toLowerCase() === "e") {
       this.pressPass();
+    } else if (e.key === "Shift") {
+      this.pressBoost();
     } else if (e.key === "Enter" && !this.whisperBtn.classList.contains("hidden")) {
       this.toggleWhisper();
     }

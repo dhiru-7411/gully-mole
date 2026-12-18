@@ -53,6 +53,11 @@ export const CONFIG = {
     carrierSpeedMultiplier: 0.85,
     /** Extra multiplier while the Leader carries the object and no teammate is frozen. */
     leaderCarrySpeedBonus: 1.25,
+    /**
+     * Boost (D73): a short sprint to catch up. Never works while carrying a potli.
+     * 1.5x for 1.5 s closes about 185 units on a normal carrier.
+     */
+    boost: { multiplier: 1.5, durationSec: 1.5, cooldownSec: 10 },
     /** Speed multiplier while dragging a Shame-frozen Detective (DECISIONS D9). */
     dragSpeedMultiplier: 0.5,
   },

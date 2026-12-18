@@ -14,10 +14,12 @@
 import Phaser from "phaser";
 import { Predict, type InputHandle } from "@colyseus/sdk";
 import {
+  BOOST_STEPS,
   CONFIG,
   MAP,
   bestAction,
   bestRoleAction,
+  canBoost,
   passTarget,
   speedMultiplier,
   stepPlayer,
@@ -67,7 +69,7 @@ function netFor(room: GameRoom) {
         const self = s.players.get(room.sessionId);
         if (!self || self.frozen || s.huddle?.active) return; // frozen, or game paused for a huddle
         // The potli I carry is always in my view, so carrying speed predicts right.
-        stepPlayer(predicted, command as MoveInput, ctx.dt, speedMultiplier(self, s.players.values(), potlisOf(s)));
+        stepPlayer(predicted, command as MoveInput, ctx.dt, speedMultiplier(self, s.players.values(), potlisOf(s), (command as MoveInput).boost === 1));
       },
     });
   }
@@ -89,6 +91,9 @@ export class GameScene extends Phaser.Scene {
   private fog!: Phaser.GameObjects.Graphics;
   private prints!: Phaser.GameObjects.Graphics;
 
+  /** Boosted steps still to send (D73). Predicted here, checked by the server. */
+  private boostLeft = 0;
+
   constructor() {
     super("game");
   }
@@ -108,7 +113,7 @@ export class GameScene extends Phaser.Scene {
     this.moveInput = net.input;
 
     this.controls = new Controls(this.game.canvas.parentElement!);
-    this.hud = new Hud(this.room);
+    this.hud = new Hud(this.room, () => this.startBoost());
     const cleanup = () => {
       this.controls.destroy();
       this.hud.destroy();
@@ -138,15 +143,56 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < steps; i++) {
       this.moveInput.data.moveX = moveX;
       this.moveInput.data.moveY = moveY;
+      this.moveInput.data.boost = this.boostStep(paused) ? 1 : 0;
       this.moveInput.send();
     }
 
     this.syncBlobs();
     this.syncPotli(time);
     this.drawFootprints();
+    this.drawSpeedLines();
     this.drawFog();
     this.drawArrows();
     this.updateHud();
+  }
+
+  /** Boost pressed: start at once, without waiting for the server. */
+  private startBoost() {
+    const s = this.room.state;
+    const me = s.players.get(this.room.sessionId);
+    if (me && s.phase === "playing" && !s.huddle?.active && this.boostLeft === 0 && canBoost(me, potlisOf(s))) {
+      this.boostLeft = BOOST_STEPS;
+    }
+  }
+
+  /** Is the step we're about to send boosted? Picking up a potli or being frozen ends the boost. */
+  private boostStep(paused: boolean): boolean {
+    const me = this.room.state.players.get(this.room.sessionId);
+    if (paused || this.boostLeft === 0) return false;
+    if (!me || me.frozen || potlisOf(this.room.state).some((p) => p.carrierId === me.id)) {
+      this.boostLeft = 0;
+      return false;
+    }
+    this.boostLeft--;
+    return true;
+  }
+
+  /** Three streaks behind anyone boosting (drawn with the footprints, under the blobs). */
+  private drawSpeedLines() {
+    const g = this.prints;
+    for (const [id, p] of this.room.state.players) {
+      const blob = this.blobs.get(id);
+      const on = id === this.room.sessionId ? this.boostLeft > 0 : p.boosting;
+      if (!on || !blob) continue;
+      const a = Math.atan2(p.fy, p.fx);
+      const c = Math.cos(a);
+      const n = Math.sin(a);
+      for (const [side, len] of [[-13, 34], [0, 50], [13, 34]]) {
+        const x = blob.x - c * 24 - n * side;
+        const y = blob.y - n * 24 + c * side;
+        g.lineStyle(5, TEAM_COLORS[p.team as Team].body, 0.75).lineBetween(x, y, x - c * len, y - n * len);
+      }
+    }
   }
 
   /**
@@ -274,7 +320,8 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * Navigation arrows around my blob (GDD):
-   * - the Leader always gets a gold arrow to the potli;
+   * - only the Leader gets gold arrows to potlis nobody has touched yet;
+   * - once a potli has been picked up, everyone gets its arrow (D72);
    * - everyone gets a team-colored arrow to their Leader while the Leader is frozen.
    */
   private drawArrows() {
@@ -302,13 +349,17 @@ export class GameScene extends Phaser.Scene {
       g.strokeTriangle(tip.x, tip.y, left.x, left.y, right.x, right.y);
     };
 
-    if (me.role === "leader") {
-      // The Leader is always sent both potlis (D68): an arrow to each one that's still in play.
-      for (const p of potlisOf(s)) {
-        if (p.carrierId === me.id || p.scoredBy === me.team) continue;
-        const carrierBlob = this.blobs.get(p.carrierId);
-        arrow(carrierBlob?.x ?? p.x, carrierBlob?.y ?? p.y, COLORS.gold);
-      }
+    // Potlis I'm sent in full (in view, or I'm the Leader) are exact. For the rest there's
+    // the coarse public position, which only exists once someone has picked the potli up (D72).
+    const exact = new Set<string>();
+    for (const p of potlisOf(s)) {
+      exact.add(p.id);
+      if (p.carrierId === me.id || p.scoredBy === me.team) continue;
+      const carrierBlob = this.blobs.get(p.carrierId);
+      arrow(carrierBlob?.x ?? p.x, carrierBlob?.y ?? p.y, COLORS.gold);
+    }
+    for (const [id, p] of s.lootArrows ?? []) {
+      if (!exact.has(id) && p.scoredBy !== me.team) arrow(p.x, p.y, COLORS.gold);
     }
     for (const [id, p] of s.players) {
       if (id !== me.id && p.team === me.team && p.role === "leader" && p.frozen) {
@@ -339,6 +390,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.update({
       action: playing ? bestAction(myView, others, pots) : null,
       roleAction: playing ? bestRoleAction(myView, others) : null,
+      boost: this.boostLeft > 0 ? "on" : pots.some((p) => p.carrierId === me.id) ? "carrying" : playing && canBoost(me, pots) ? "ready" : "off",
       canPass: playing && !!passTarget(myView, others, pots),
     });
   }

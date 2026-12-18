@@ -61,7 +61,7 @@ The object can be passed between players like a basketball, drops on the spot wh
 - **Dropping:** a frozen carrier drops the object where they stand. It stays there until anyone picks it up.
 - **Passing:** only to a teammate standing right beside you, like a quick basketball hand-off. No long throws.
 - **Snatching:** an enemy next to the carrier can snatch the object, but only after a short countdown. The carrier can use that time to run or pass it.
-- **Navigation:** only the Leader gets an arrow pointing to the object. All players get an arrow to the Leader, but only while the Leader is frozen.
+- **Navigation:** only the Leader gets an arrow pointing to the object until someone picks it up; from then on everyone does (D72). All players get an arrow to the Leader, but only while the Leader is frozen.
 - **Spy:** can't carry the object into a base, but can silently pass it to a player of their real team. If a fake teammate sees the pass, the spy's identity is revealed. Everything the spy does must be done carefully.
 
 ## Freezing and unfreezing
