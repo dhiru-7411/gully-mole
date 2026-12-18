@@ -592,3 +592,37 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .howto-dots span.on { background: var(--accent); }
 .howto-nav { gap: 10px; }
 .howto-open { margin-top: 14px; }
+
+/* -------------------------------------------- Small screens: the top bar (D74) */
+/* Centred boxes: use the full width available, not just half of it. */
+.role-card, .hud-alert { width: max-content; }
+.hud .team-badge, .btn-huddle { white-space: nowrap; }
+
+/* Too many buttons for one row? Wrap, keeping the big button in its corner. */
+.actions { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 36px); }
+
+/* Not enough room beside the clock: the controls hint goes under the team badge. */
+@media (max-width: 1240px) {
+  .hud .hud-hint { position: absolute; top: calc(100% + 8px); left: 0; white-space: nowrap; }
+  #game:has(#hud-alert:not(.hidden)) .hud-hint { visibility: hidden; }
+}
+
+/* Phones held upright: clock on the first row, badge + Huddle on the second. */
+@media (max-width: 700px) {
+  .hud { top: calc(max(10px, env(safe-area-inset-top)) + 40px); }
+  .hud-alert { top: calc(max(10px, env(safe-area-inset-top)) + 84px); white-space: normal; text-align: center; }
+  .hud-feed { top: calc(max(10px, env(safe-area-inset-top)) + 146px); max-width: 70%; }
+  /* A spy's Whisper button goes above the row, so the others fit and never move. */
+  #btn-whisper { position: absolute; right: 0; bottom: calc(100% + 12px); }
+  .whisper-box { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 146px); }
+}
+
+/* "Turn your phone" sits above the buttons and fades out, so it never covers them. */
+.rotate-hint {
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 146px);
+  animation: rotate-hint-out 0.6s 8s forwards;
+}
+@keyframes rotate-hint-out { to { opacity: 0; visibility: hidden; } }
+
+/* "Unfreeze" is the longest label: give it the button's full width. */
+.btn-action, .btn-pass, .btn-role { padding: 0; }
